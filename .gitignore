@@ -1,2 +1,4 @@
+__pycache__
 dataset/
+models
 facenet_keras.h5

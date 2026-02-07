@@ -1,61 +1,47 @@
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = ""  # désactive GPU (évite erreurs CUDA)
-
-import cv2
-import numpy as np
 import pickle
-from mtcnn.mtcnn import MTCNN
-from sklearn.preprocessing import Normalizer
-from keras.models import load_model
-
-# Chargement modèle FaceNet
-model = load_model("facenet_keras.h5")
-detector = MTCNN()
-l2_normalizer = Normalizer("l2")
+import numpy as np
+from sklearn.neighbors import KNeighborsClassifier
+from utils import preprocess_image
 
 DATASET_PATH = "dataset"
+MODEL_PATH = "models/knn_model.pkl"
 
-def extract_face(image_path):
-    img = cv2.imread(image_path)
-    img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    faces = detector.detect_faces(img)
+def train_model():
+    X = [] # Caractéristiques
+    y = [] # Labels (noms)
+    labels_names = []
 
-    if len(faces) == 0:
-        return None
-
-    x, y, w, h = faces[0]["box"]
-    x, y = abs(x), abs(y)
-
-    face = img[y:y+h, x:x+w]
-    face = cv2.resize(face, (160, 160))
-    return face
-
-def get_embedding(face):
-    face = face.astype("float32")
-    face = np.expand_dims(face, axis=0)
-    embedding = model.predict(face, verbose=0)[0]
-    return l2_normalizer.transform([embedding])[0]
-
-X, y = [], []
-
-for person in os.listdir(DATASET_PATH):
-    person_path = os.path.join(DATASET_PATH, person)
-    if not os.path.isdir(person_path):
-        continue
-
-    for img_name in os.listdir(person_path):
-        img_path = os.path.join(person_path, img_name)
-        face = extract_face(img_path)
-
-        if face is None:
+    print("--- Début de l'entraînement ---")
+    
+    for name in os.listdir(DATASET_PATH):
+        person_dir = os.path.join(DATASET_PATH, name)
+        if not os.path.isdir(person_dir):
             continue
+            
+        labels_names.append(name)
+        label_id = len(labels_names) - 1
+        
+        for img_file in os.listdir(person_dir):
+            img_path = os.path.join(person_dir, img_file)
+            features = preprocess_image(img_path)
+            
+            if features is not None:
+                X.append(features)
+                y.append(label_id)
+                print(f"Image chargée pour : {name}")
 
-        emb = get_embedding(face)
-        X.append(emb)
-        y.append(person)
+    # Création et entraînement du KNN
+    # n_neighbors=3 : regarde les 3 visages les plus proches
+    knn = KNeighborsClassifier(n_neighbors=3, metric='euclidean')
+    knn.fit(X, y)
 
-with open("embeddings.pkl", "wb") as f:
-    pickle.dump((X, y), f)
+    # Sauvegarde du modèle et de la liste des noms
+    os.makedirs("models", exist_ok=True)
+    with open(MODEL_PATH, 'wb') as f:
+        pickle.dump((knn, labels_names), f)
+    
+    print(f"--- Succès ! Modèle sauvegardé dans {MODEL_PATH} ---")
 
-print("✅ Embeddings générés avec succès")
-print(f"👤 Personnes enregistrées : {set(y)}")
+if __name__ == "__main__":
+    train_model()
